@@ -1,0 +1,19 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: karaka
+      POSTGRES_USER: karaka
+      POSTGRES_PASSWORD: karaka
+    ports:
+      - "5432:5432"
+    volumes:
+      - karaka-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U karaka -d karaka"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  karaka-postgres:

@@ -1,0 +1,16 @@
+node_modules/
+.next/
+dist/
+coverage/
+.env
+.env.local
+.env.*.local
+*.log
+*.tsbuildinfo
+*.zip
+.DS_Store
+Nova pasta/
+/Crie seu evento de karaokê.png
+/Karaka Karaokê_ o palco é seu!.png
+/Playback de karaokê com QR.png
+/DCAM_Analise_Questionario_Transicao.pdf

@@ -1,0 +1,289 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  PENDING
+  ACTIVE
+  INACTIVE
+}
+
+enum TokenPurpose {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+}
+
+enum PairingStatus {
+  PENDING
+  CLAIMED
+  EXPIRED
+  CONSUMED
+}
+
+enum EventState {
+  LOBBY
+  WAITING
+  PREPARING
+  COUNTDOWN
+  PLAYING
+  PAUSED
+  STOPPED
+  VOTING
+  RESULTS
+  FINISHED
+}
+
+enum ParticipantRole {
+  ORGANIZER
+  PARTICIPANT
+}
+
+enum QueueMode {
+  ROUND_ROBIN
+  FIFO
+}
+
+enum VotingMode {
+  SCORE
+  REACTIONS_ONLY
+}
+
+enum PlanInterval {
+  MONTH
+}
+
+enum SubscriptionStatus {
+  INACTIVE
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  EXPIRED
+}
+
+enum UsageEventType {
+  EVENT_CREATED
+  PARTICIPANT_JOINED
+  EVENT_FINISHED
+  ACCOUNT_CREATED
+  ACCOUNT_VERIFIED
+}
+
+model User {
+  id              String           @id @default(cuid())
+  email           String           @unique
+  passwordHash    String
+  displayName     String
+  status          UserStatus       @default(PENDING)
+  verifiedAt      DateTime?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  authSessions    AuthSession[]
+  tokens          AccountToken[]
+  events          Event[]
+  subscriptions   Subscription[]
+  billingCustomer BillingCustomer?
+}
+
+model AuthSession {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model AccountToken {
+  id        String       @id @default(cuid())
+  userId    String
+  purpose   TokenPurpose
+  tokenHash String       @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime     @default(now())
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose, expiresAt])
+}
+
+model Plan {
+  id        String        @id @default(cuid())
+  code      String        @unique
+  name      String
+  active    Boolean       @default(false)
+  createdAt DateTime      @default(now())
+  versions  PlanVersion[]
+}
+
+model PlanVersion {
+  id            String         @id @default(cuid())
+  planId        String
+  version       Int
+  priceCents    Int
+  currency      String         @default("BRL")
+  interval      PlanInterval?
+  benefits      Json
+  active        Boolean        @default(false)
+  createdAt     DateTime       @default(now())
+  plan          Plan           @relation(fields: [planId], references: [id], onDelete: Cascade)
+  subscriptions Subscription[]
+
+  @@unique([planId, version])
+}
+
+model Subscription {
+  id                String             @id @default(cuid())
+  userId            String
+  planVersionId     String
+  status            SubscriptionStatus @default(INACTIVE)
+  currentPeriodEnd  DateTime?
+  cancelAtPeriodEnd Boolean            @default(false)
+  externalRef       String?            @unique
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  user              User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  planVersion       PlanVersion        @relation(fields: [planVersionId], references: [id])
+
+  @@index([userId, status])
+}
+
+model BillingCustomer {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  externalRef String   @unique
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model PairingSession {
+  id               String         @id @default(cuid())
+  tokenHash        String         @unique
+  status           PairingStatus  @default(PENDING)
+  expiresAt        DateTime
+  claimedAt        DateTime?
+  consumedAt       DateTime?
+  createdAt        DateTime       @default(now())
+  displaySession   DisplaySession @relation(fields: [displaySessionId], references: [id], onDelete: Cascade)
+  displaySessionId String         @unique
+
+  @@index([status, expiresAt])
+}
+
+model DisplaySession {
+  id        String          @id @default(cuid())
+  eventId   String?
+  tokenHash String          @unique
+  revokedAt DateTime?
+  createdAt DateTime        @default(now())
+  pairing   PairingSession?
+  event     Event?          @relation(fields: [eventId], references: [id], onDelete: SetNull)
+
+  @@index([eventId])
+}
+
+model OrganizerSession {
+  id        String    @id @default(cuid())
+  pairingId String?   @unique
+  eventId   String?
+  userId    String?
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+  event     Event?    @relation(fields: [eventId], references: [id], onDelete: SetNull)
+
+  @@index([eventId, expiresAt])
+}
+
+model Event {
+  id           String             @id @default(cuid())
+  code         String             @unique
+  name         String
+  state        EventState         @default(LOBBY)
+  revision     Int                @default(0)
+  ownerUserId  String?
+  createdAt    DateTime           @default(now())
+  finishedAt   DateTime?
+  owner        User?              @relation(fields: [ownerUserId], references: [id], onDelete: SetNull)
+  settings     EventSettings?
+  participants Participant[]
+  displays     DisplaySession[]
+  organizers   OrganizerSession[]
+  usageEvents  UsageEvent[]
+
+  @@index([state, createdAt])
+}
+
+model EventSettings {
+  id               String     @id @default(cuid())
+  eventId          String     @unique
+  queueMode        QueueMode  @default(ROUND_ROBIN)
+  votingMode       VotingMode @default(SCORE)
+  countdownSeconds Int        @default(5)
+  votingSeconds    Int        @default(15)
+  resultsSeconds   Int        @default(5)
+  acceptNewEntries Boolean    @default(true)
+  termsAccepted    Boolean
+  event            Event      @relation(fields: [eventId], references: [id], onDelete: Cascade)
+}
+
+model Participant {
+  id         String              @id @default(cuid())
+  eventId    String
+  userId     String?
+  nickname   String
+  photoUrl   String?
+  role       ParticipantRole     @default(PARTICIPANT)
+  createdAt  DateTime            @default(now())
+  lastSeenAt DateTime            @default(now())
+  event      Event               @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  session    ParticipantSession?
+
+  @@index([eventId, role])
+}
+
+model ParticipantSession {
+  id            String      @id @default(cuid())
+  participantId String      @unique
+  tokenHash     String      @unique
+  expiresAt     DateTime
+  revokedAt     DateTime?
+  createdAt     DateTime    @default(now())
+  participant   Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+}
+
+model UsageEvent {
+  id         String         @id @default(cuid())
+  eventId    String?
+  type       UsageEventType
+  sourceId   String
+  occurredAt DateTime       @default(now())
+  metadata   Json?
+  event      Event?         @relation(fields: [eventId], references: [id], onDelete: SetNull)
+
+  @@unique([type, sourceId])
+  @@index([eventId, occurredAt])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  eventId   String?
+  actorId   String?
+  action    String
+  sourceId  String?
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  @@index([eventId, createdAt])
+}
